@@ -1,5 +1,12 @@
 # Changelog · 更新记录
 
+## v0.7.3 · 2026-12-07
+
+- 点摞换章不再压页：不留在原处的页先原地淡出，新章那一摞再滑到正前方，新章的页等它经过后才在各自位置淡入（相邻、跨两章、往回、翻过章头章尾都一样，日志 overlap ≤ 1°）
+- 主页顶上有「刚放映的文件在这扇窗右边」那行提示时打开 [设置]，设置页不再被挤出窗口：这行提示只在别的页显示，[退出应用] 和「关于」整行都在首屏
+- Changing chapters no longer lays one page over another: what does not stay fades out where it is, the new chapter's pile glides to the front, and its slides fade in once it has passed (overlap ≤ 1° in the log)
+- Settings is no longer pushed out of the window by the "just shown, to the right of this window" line: the line shows on the other home pages only
+
 ## v0.7.2 · 2026-12-07
 
 - 铺开和故事线的动效（motion 分支合进来）：页面像弹簧一样移动，10 帧和 90 帧走同一条路；铺开从一摞里往两边发，收起合回一摞；窗口等第一块页面出来才关，不再空房间几秒

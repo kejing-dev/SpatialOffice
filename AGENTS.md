@@ -301,6 +301,23 @@ tableDeleteCol / tableMerge(slide, id, row, col, down) / tableArea`; a merge wri
 what can happen now (`tableAbilities`). Merged tables are typeable (covered cells refuse text). Logs `SLIDEBG`,
 `SLIDETABLE`. Tests: `PptxM3Test` (core), `M3SlidesTest` (app).
 
+## v0.7.3 (QA #19: q19-1 chapter change overlap, q19-2 Settings pushed by the home notice)
+
+- **Chapter change** (`core/layout/ChapterMotion.kt`, pure; `ChapterMotionTest` plays every change of several decks
+  frame by frame at 30/60/90 fps and asserts the logged overlap ≤ 0.5°): three beats instead of moving the whole row.
+  (1) everything that does not stay fades out where it stands (`FADE`, 1.5 cm back, ×0.94); (2) after `FOCUS_WAIT`
+  (0.085 s) the new chapter's pile glides to the front (`Motion.GLIDE`); (3) every piece that comes in fades in at its
+  place once the glide is clear of it (`plan` simulates the glide; `CLEAR_DEG` 0.6°). `StageScene` plays the acts
+  (`Keep` / `Travel` / `Out` / `OutIn` / `In`; log `MOTION chapter plan out=… in=… last-in=… s front=glides|fades in`).
+  `measureOverlap` uses `ChapterMotion.overlapDeg` / `SEEN`, so the unit test and the log measure the same thing.
+- A panel at alpha ≤ `HIDDEN_ALPHA` (0.03) is moved to the park pose (y −40 m, scale 0.001) but stays enabled: on the
+  6.2.1 emulator a panel enabled with opacity 0 was drawn opaque for a few frames with its old content; disabling it
+  instead made its text lay out cut once when it came back (OVERFLOW on the bar at every spread).
+- `StageScene.laidFocus` (snapshot state): the piece in front as the Stage last laid it out. `PiecePanel` draws pile /
+  page from it, not from `graph.focus`, so a panel does not switch looks a frame before its move starts.
+- **q19-2**: `HomeWindow` draws `BackHintBar` on every home page but Settings (the 30 s timer is `BackHintTimer`, kept
+  running there), so Settings always has its full height: [Quit app], About and the legal line on the first screen.
+
 ## v0.7.2 (motion branch merged into main; no M6)
 
 The `motion` branch (kj-mbp-m5, rounds 1–7, head 0650cf1; record: factory `apps/spatial-office/design/viewing-motion-plan.md`)

@@ -111,7 +111,7 @@ fun StageScreen() {
             attachments = {
                 for (slot in 0 until StagePanels.MAX_PIECES) {
                     val id = StagePanels.piece(slot)
-                    AttachmentPanel(id) { Pooled(graph, scene, id) { PiecePanel(graph, scene.assigned[slot], scene.frozen[id]) } }
+                    AttachmentPanel(id) { Pooled(graph, scene, id) { PiecePanel(graph, scene.assigned[slot], scene.frozen[id], scene.laidFocus) } }
                 }
                 AttachmentPanel(StagePanels.BAR) { Pooled(graph, scene, StagePanels.BAR) { if (graph.stageMode == StageMode.REHEARSAL) RehearsalBar(graph) else LayoutBar(graph) } }
                 AttachmentPanel(StagePanels.SCREEN) { Pooled(graph, scene, StagePanels.SCREEN) { RehearsalScreen(graph) } }
@@ -198,7 +198,7 @@ private fun rehearsalStep(graph: Graph, delta: Int) {
  * what it showed (true = its chapter's pile, false = the plain piece) and takes no clicks.
  */
 @Composable
-private fun PiecePanel(graph: Graph, index: Int?, frozen: Boolean? = null) {
+private fun PiecePanel(graph: Graph, index: Int?, frozen: Boolean? = null, laidFocus: Int = -1) {
     index ?: return
     val s = graph.stageSession ?: return
     s.version
@@ -210,7 +210,9 @@ private fun PiecePanel(graph: Graph, index: Int?, frozen: Boolean? = null) {
     // storyline by chapters: a slide of another chapter stands for that whole chapter (its pile)
     val chapters = if (graph.arrangement == Arr.CHAPTERS && s is DeckSession) s.chapters() else emptyList()
     val home = if (chapters.isEmpty()) -1 else Chapters.indexOf(chapters, index)
-    val pile = frozen ?: (home >= 0 && home != Chapters.indexOf(chapters, graph.focus))
+    // v0.7.3: by the piece in front as the Stage has laid it out (see StageScene.laidFocus), not the one just asked for
+    val front = if (laidFocus >= 0) laidFocus else graph.focus
+    val pile = frozen ?: (home >= 0 && home != Chapters.indexOf(chapters, front))
     if (pile && home >= 0) { PilePanel(graph, s as DeckSession, chapters[home], home, w, h); return }
     Box(
         Modifier.size(w.dp, h.dp).alpha(if (far) 0.72f else 1f).clip(RoundedCornerShape(20.dp)).background(Ink.Paper)

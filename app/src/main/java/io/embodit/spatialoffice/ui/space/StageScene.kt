@@ -2,7 +2,10 @@ package io.embodit.spatialoffice.ui.space
 
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.setValue
 import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.OpacityControllerComponent
@@ -14,6 +17,7 @@ import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.foundation.content.SpatialViewAttachments
 import io.embodit.spatialoffice.core.files.FileKind
 import io.embodit.spatialoffice.core.layout.Arrangement
+import io.embodit.spatialoffice.core.layout.ChapterMotion
 import io.embodit.spatialoffice.platform.DeckSession
 import io.embodit.spatialoffice.core.layout.LayoutRules
 import io.embodit.spatialoffice.core.layout.Motion
@@ -80,6 +84,12 @@ class StageScene(private val graph: Graph) {
      * showing what they showed, whatever the layout says they would be now.
      */
     val frozen = mutableStateMapOf<String, Boolean>()
+    /**
+     * v0.7.3: the piece in front as the Stage has laid it out (it follows [Graph.focus] at the next frame). The panels
+     * decide "pile or slide" by this, so they change their face in the same frame as the move begins and [frozen] is
+     * set: a slide on its way out never shows as its chapter's pile for a frame or two (QA #19 recording).
+     */
+    var laidFocus by mutableIntStateOf(-1)
 
     private var root: Entity? = null
     private val holders = HashMap<String, Entity>()
@@ -113,11 +123,8 @@ class StageScene(private val graph: Graph) {
     /** Largest overlap of two pieces seen during the move that is being played (degrees, weighted by how visible both are), for the log. */
     private var overlapMax = 0f
     private var overlapWho = ""
-    /**
-     * v0.7.2: the two panels of a chapter change that are meant to lie on one another: the pile of the chapter that opens
-     * and the slide that comes out of it (the same path, one fading out as the other fades in). Not counted as overlap.
-     */
-    private val morphPair = HashSet<String>()
+    /** v0.7.3: panels that fade out and in in the chapter change being played (they move with [ChapterMotion.FADE]). */
+    private val fading = HashSet<String>()
     private val newcomers = LinkedHashMap<String, Int>()
     /** Chapter of the slide in front at the last frame (−1 = not laid out by chapters). */
     private var prevChapter = -1
@@ -179,7 +186,7 @@ class StageScene(private val graph: Graph) {
         for (h in holders.values) runCatching { h.removeAllChildren() }
         panels.clear(); holders.clear(); current.clear()
         bodies.clear(); exits.clear(); exitUntil.clear(); starts.clear(); delays.clear(); feels.clear(); prevMode = null; lastFrameAt = 0L; moveName = null
-        leavers.clear(); newcomers.clear(); prevChapter = -1
+        leavers.clear(); newcomers.clear(); prevChapter = -1; fading.clear()
         prevWant.clear(); endRelays(); frozen.clear()
         root = null
         Log.i(TAG, "STAGE detached")
@@ -300,7 +307,7 @@ class StageScene(private val graph: Graph) {
             val out = relay != null || (leaving != null && wanted[id] == null)
             if (!out && id in frozen) frozen.remove(id)
             if (w != null && settled) {
-                if (!h.enabled) h.enabled = true
+                // v0.7.3: shown or not is decided by its alpha in [apply] (a panel that is fully faded is not drawn at all)
                 var body = bodies[id]
                 if (body == null || (shown[id] != true && leaving == null)) {
                     // a panel that was hidden: it starts where the choreography put it, or in place
@@ -345,7 +352,7 @@ class StageScene(private val graph: Graph) {
         }
     }
 
-    private fun began(name: String, now: Long) { moveName = name; moveAt = now; moveFrame = frames; overlapMax = 0f; overlapWho = ""; morphPair.clear(); Log.i(TAG, "MOTION start $name") }
+    private fun began(name: String, now: Long) { moveName = name; moveAt = now; moveFrame = frames; overlapMax = 0f; overlapWho = ""; fading.clear(); Log.i(TAG, "MOTION start $name") }
 
     /**
      * How far two pieces lie over one another right now, seen from the seat: the widest such pair of this move is kept
@@ -356,25 +363,10 @@ class StageScene(private val graph: Graph) {
         val (wDp, hDp) = StagePanels.pieceDp(graph.stageKind)
         val ids = bodies.keys.filter { it.startsWith("piece-") && shown[it] == true }
         for (i in ids.indices) for (j in i + 1 until ids.size) {
-            if (ids[i] in morphPair && ids[j] in morphPair) continue
             val a = bodies[ids[i]]?.pos ?: continue; val b = bodies[ids[j]]?.pos ?: continue
             val seen = minOf(a[Motion.ALPHA], b[Motion.ALPHA]).coerceIn(0f, 1f)
-            if (seen < 0.15f) continue
-            val da = kotlin.math.hypot(a[0] - st.x, a[2] - st.z); val db = kotlin.math.hypot(b[0] - st.x, b[2] - st.z)
-            if (kotlin.math.abs(da - db) > 0.3f) continue
-            val ha = hDp * StagePanels.DP_M * a[Motion.SCALE] / 2f; val hb = hDp * StagePanels.DP_M * b[Motion.SCALE] / 2f
-            if (kotlin.math.abs(a[1] - b[1]) >= ha + hb - 0.01f) continue
-            // each panel's left and right edge as directions from the seat, measured from the direction between the two
-            val rx = (a[0] - st.x) + (b[0] - st.x); val rz = (a[2] - st.z) + (b[2] - st.z)
-            fun span(p: FloatArray): Pair<Float, Float> {
-                val hw = wDp * StagePanels.DP_M * p[Motion.SCALE] / 2f
-                val ex = cos(p[Motion.YAW]) * hw; val ez = -sin(p[Motion.YAW]) * hw
-                fun dir(x: Float, z: Float) = Math.toDegrees(kotlin.math.atan2((rx * z - rz * x).toDouble(), (rx * x + rz * z).toDouble())).toFloat()
-                val l = dir(p[0] - st.x - ex, p[2] - st.z - ez); val r = dir(p[0] - st.x + ex, p[2] - st.z + ez)
-                return minOf(l, r) to maxOf(l, r)
-            }
-            val sa = span(a); val sb = span(b)
-            val over = (minOf(sa.second, sb.second) - maxOf(sa.first, sb.first)) * seen
+            if (seen < ChapterMotion.SEEN) continue
+            val over = (ChapterMotion.overlapDeg(a, b, st.x, st.z, wDp * StagePanels.DP_M, hDp * StagePanels.DP_M) ?: continue) * seen
             if (over > overlapMax) { overlapMax = over; overlapWho = " (pieces ${pieceOf(ids[i]) + 1} and ${pieceOf(ids[j]) + 1}, ${"%.0f".format(seen * 100)} % visible)" }
         }
     }
@@ -430,17 +422,6 @@ class StageScene(private val graph: Graph) {
         return (0..2).all { kotlin.math.abs((b[it] - a[it]) - (fb[it] - fa[it])) < 0.015f }
     }
 
-    /**
-     * v0.7.2: true when a panel going [a] → [b] would pass in front of the place [mid] (the piece in front after a chapter
-     * change), seen from the seat: [a] and [b] lie on different sides of it.
-     */
-    private fun crosses(a: FloatArray, b: FloatArray, mid: FloatArray, st: Seat): Boolean {
-        val m = polar(mid, st)[0]
-        val da = Motion.shortest(Math.toRadians((polar(a, st)[0] - m).toDouble()).toFloat())
-        val db = Motion.shortest(Math.toRadians((polar(b, st)[0] - m).toDouble()).toFloat())
-        return (da < 0f) != (db < 0f)
-    }
-
     private fun endRelays() { relays.clear(); relayUntil.clear(); relayStart.clear(); relayDelay.clear() }
 
     /** [p] a little further from the seat ([by] metres; below 0 = nearer): two panels never lie in one plane while one fades over the other. */
@@ -460,9 +441,9 @@ class StageScene(private val graph: Graph) {
      *   edge: one that is quicker than its neighbour runs into it). A piece that is pushed out at the end of the row
      *   goes on the same way and is gone before it gets anywhere; the one that comes in follows the row the same way.
      *   Where a chapter's pile stands at that end, the piece shrinks away into the gap instead;
-     * - another chapter in front (storyline by chapters): the row moves on by the way the new piece in front has to
-     *   go; the old chapter's slides go with it and are gone on the way, the piles move up, then the new chapter's
-     *   slides appear in their places. No piece comes out from under another;
+     * - another chapter in front (storyline by chapters, v0.7.3): what does not stay fades out where it stands, then
+     *   the new chapter's pile glides to the front, and the new chapter's slides and the piles at their new places fade
+     *   in once it has passed them (core/layout/ChapterMotion). No piece passes over another that can be seen;
      * - another page of the grid: the old four fade where they are, then the new four fade in;
      * - a piece that would have to cross the others to get to its new place (up into the top row, into a side column,
      *   to the far ring) does not travel: it goes out where it is and comes in where it belongs;
@@ -512,63 +493,31 @@ class StageScene(private val graph: Graph) {
             val stepping = sameLayout && !chapterChanged && prevFocus != focus && prevFocus >= 0
             if (chapterChanged) endRelays()
             if (chapterChanged && focusPose != null) {
-                // Another chapter in front. The whole row moves on by the way the new piece in front has to go ([row]):
-                // the old chapter's slides go with it and are gone on the way, the piles move up, and only then do the new
-                // chapter's slides appear in their places. Nothing comes out from under another piece.
+                // v0.7.3 (QA #19 q19-1): another chapter in front, in three beats (core/layout/ChapterMotion): what does not
+                // stay fades out where it stands; then the new chapter's pile glides to the front; the pieces that come in
+                // fade in at their places once it has passed them. Two pieces that can be seen never lie over one another.
                 val was = { piece: Int -> io.embodit.spatialoffice.core.pptx.Chapters.indexOf(chapters, piece) != prevChapter } // it showed as a pile
-                val pileOfNew = prevWant[chapters[chapter].first]
-                val row = (prevWant[focus] ?: pileOfNew)?.let { between(it, focusPose) }
-                for ((id, piece) in leavers) {
-                    val body = bodies[id] ?: continue
-                    val place = prevWant[piece] ?: body.pos
-                    body.delay = 0f
-                    val to = (if (row != null) shifted(place, row) else place.copyOf()).also { it[Motion.ALPHA] = -1f }
-                    // the pile of the chapter that opens goes with the slide that comes out of it, at that slide's size:
-                    // one turns into the other (it fades more slowly, so the room never shows through the two)
-                    val opening = piece == chapters[chapter].first
-                    if (opening) { to[Motion.SCALE] = focusPose[Motion.SCALE]; to[Motion.ALPHA] = -0.3f; morphPair += id }
-                    leave(id, back(to, st, 0.015f), now, if (opening) MORPH_MS else GONE_MS, Motion.GLIDE, asPile = was(piece))
-                }
-                for ((slot, piece) in assigned.toMap()) {
-                    val id = StagePanels.piece(slot)
-                    val to = wanted[id] ?: continue
-                    val before = prevWant[piece] ?: continue
-                    val body = bodies[id] ?: continue
-                    if (id in newcomers || piece == focus || piece == prevFocus) continue
-                    val isPile = io.embodit.spatialoffice.core.pptx.Chapters.indexOf(chapters, piece) != chapter
-                    if (was(piece) == isPile && isPile && crosses(before, to, focusPose, st)) {
-                        // v0.7.2: a pile that changes sides (a jump of two chapters and more, or back) would sweep across the
-                        // slides of the new chapter in front: it fades where it is and comes in at its new place, like a turn
-                        relays[id] = back(before.copyOf(), st, 0.015f).also { it[Motion.SCALE] *= 0.94f; it[Motion.ALPHA] = -1f }
-                        // gone almost at once (the pile that opens is on its way across), back after the new chapter's slides
-                        relayUntil[id] = now + PILE_OUT_MS; frozen[id] = true; body.delay = 0f
-                        relayStart[id] = to.copyOf().also { it[Motion.SCALE] *= 0.9f; it[Motion.ALPHA] = 0f }
-                        relayDelay[id] = PILE_IN
-                        continue
+                val (wDp, hDp) = StagePanels.pieceDp(graph.stageKind)
+                val prevShown = prevWant.filterKeys { q -> idOf(q)?.let { shown[it] == true } == true }
+                val acts = ChapterMotion.plan(prevShown, nowWant, focus, focusId?.let { bodies[it]?.pos }, st.x, st.z, wDp * StagePanels.DP_M, hDp * StagePanels.DP_M)
+                var outs = 0; var ins = 0; var lastIn = 0f
+                for ((piece, act) in acts) {
+                    val id = idOf(piece) ?: continue
+                    when (act) {
+                        ChapterMotion.Keep -> {}
+                        is ChapterMotion.Travel -> bodies[id]?.delay = act.delay
+                        is ChapterMotion.Out -> { bodies[id]?.delay = 0f; leave(id, act.to, now, ChapterMotion.OUT_MS, ChapterMotion.FADE, asPile = was(piece)); outs++ }
+                        is ChapterMotion.OutIn -> {
+                            relays[id] = act.out; relayUntil[id] = now + ChapterMotion.OUT_MS; frozen[id] = was(piece)
+                            relayStart[id] = act.from; relayDelay[id] = (act.inDelay - ChapterMotion.OUT_MS / 1000f).coerceAtLeast(0f)
+                            bodies[id]?.delay = 0f; fading += id; outs++; ins++; lastIn = maxOf(lastIn, act.inDelay)
+                        }
+                        is ChapterMotion.In -> {
+                            starts[id] = act.from; delays[id] = act.delay; bodies.remove(id); fading += id; ins++; lastIn = maxOf(lastIn, act.delay)
+                        }
                     }
-                    if (was(piece) == isPile) { if (same(before, to).not()) body.delay = 0.1f; continue } // a pile that moves up: after the row has started
-                    // slide ↔ pile: out with the row, then in at its new place
-                    val out = (if (row != null) shifted(before, row) else before.copyOf()).also { it[Motion.ALPHA] = -1f }
-                    if (was(piece)) { out[Motion.SCALE] = focusPose[Motion.SCALE]; out[Motion.ALPHA] = -0.3f }
-                    relays[id] = back(out, st, 0.015f); relayUntil[id] = now + (if (was(piece)) MORPH_MS else GONE_MS); frozen[id] = was(piece); body.delay = 0f
-                    // v0.7.2: a slide that becomes a pile comes in at the pile's place once the old chapter's slides that
-                    // go with the row have gone (they are hidden GONE_MS after the start), not over the last of them
-                    if (!was(piece)) relayDelay[id] = PILE_AFTER
-                    // the pile of the chapter that opens, staying on as one of its slides: the slide in front comes out of it
-                    if (was(piece) && piece == chapters[chapter].first) morphPair += id
                 }
-                for ((id, piece) in newcomers) {
-                    val w = wanted[id] ?: continue
-                    val mine = piece in chapters[chapter]
-                    if (piece == focus && pileOfNew != null) {
-                        // the slide in front comes out of its chapter's pile, with the pile
-                        starts[id] = back(pileOfNew.copyOf(), st, -0.012f).also { it[Motion.ALPHA] = 0f }; delays[id] = 0f; morphPair += id
-                    } else {
-                        starts[id] = w.copyOf().also { it[Motion.SCALE] *= if (mine) 0.92f else 0.85f; it[Motion.ALPHA] = 0f }
-                        delays[id] = if (mine) minOf(0.2f + (kotlin.math.abs(piece - focus) - 1).coerceAtLeast(0) * 0.04f, 0.36f) else 0.15f
-                    }
-                    bodies.remove(id)
-                }
+                Log.i(TAG, "MOTION chapter plan out=$outs in=$ins last-in=${"%.2f".format(lastIn)} s front=${if (acts[focus] is ChapterMotion.Travel) "glides" else "fades in"}")
             } else if (!entering) {
                 // Another piece in front. What moves is the piece in front and every piece that makes the same move
                 // (the row); a piece of a ring further away slides along its own ring. A piece that would have to
@@ -633,6 +582,8 @@ class StageScene(private val graph: Graph) {
             // One feel for every piece: the row moves as one. (A quicker piece in front ran into the one before it and lay
             // over it for a third of a second: user on the headset, 2026-11-24.)
             for (id in wanted.keys) feels[id] = Motion.GLIDE
+            // v0.7.3: the pieces of a chapter change that fade out and in do so quickly ([ChapterMotion.FADE]) until the next move
+            for (id in fading) if (id in wanted) feels[id] = ChapterMotion.FADE
             prevWant.clear(); prevWant.putAll(nowWant)
             prevArrangement = graph.arrangement
             prevChapter = chapter
@@ -705,7 +656,7 @@ class StageScene(private val graph: Graph) {
             seenRecenterForMotion = graph.recenterTick
         }
         // without a seat nothing was laid out yet: the change is still to be played once there is one
-        if (st != null) { prevMode = mode; prevFocus = focus }
+        if (st != null) { prevMode = mode; prevFocus = focus; if (laidFocus != focus) laidFocus = focus }
     }
 
     /** The stack the pieces are dealt from and gathered to: at the piece in front, a little lower and nearer the seat, small. */
@@ -724,13 +675,19 @@ class StageScene(private val graph: Graph) {
 
     private fun apply(e: Entity, v: FloatArray) {
         val t = e.components[TransformComponent::class.java] ?: return
+        if (!e.enabled) e.enabled = true
+        fade(e, v[Motion.ALPHA])
+        // v0.7.3 (QA #19 q19-1): a panel that is (nearly) transparent stays out of sight where parked panels wait. On the
+        // 6.2.1 emulator a panel that had just been enabled with opacity 0 was drawn opaque for a few frames, with what it
+        // showed when it was last used: the slides of the chapter that was to come in stood over the one gliding to the
+        // front. (Disabling the entity instead made its panel lay its text out cut the first time it came back: OVERFLOW.)
+        if (v[Motion.ALPHA] <= HIDDEN_ALPHA) { park(e); return }
         t.setPosition(Vector3(v[0], v[1], v[2]))
         // yaw about the vertical axis, then a tilt about the panel's own horizontal axis (bars lean back towards the eyes)
         val hy = v[3] / 2f; val hx = v[5] / 2f
         val cy = cos(hy); val sy = sin(hy); val cx = cos(hx); val sx = sin(hx)
         t.setQuaternion(Quat(cy * sx, sy * cx, -sy * sx, cy * cx))
         t.setScaleVector(Vector3(v[4], v[4], v[4]))
-        fade(e, v[Motion.ALPHA])
     }
 
     /**
@@ -757,6 +714,8 @@ class StageScene(private val graph: Graph) {
     fun seatForDebug(): Seat? = seat
 
     private companion object {
+        /** At or below this alpha a panel waits out of sight (parked): under [ChapterMotion.SEEN], so it is not seen either way. */
+        const val HIDDEN_ALPHA = 0.03f
         /** Longest a gathering panel is still drawn: the span WindowCtl.leaveStage gives the gathering before the home window comes back. */
         const val EXIT_MS = 300L
         /** Longest the slides of a chapter take to close into its pile, and a piece takes to fade out of the layout. */
@@ -764,16 +723,8 @@ class StageScene(private val graph: Graph) {
         const val FADE_MS = 240L
         /** A piece that goes out with the row is no longer seen after about 135 ms (its alpha heads for −1); its panel is free after this long. */
         const val GONE_MS = 170L
-        /** The same for a pile that turns into the slide coming out of it (alpha heads for −0.3: gone after about 220 ms). */
-        const val MORPH_MS = 240L
         /** Seconds after a step at which a piece that changed its part comes in at its new place: the row has passed by then. */
         const val TURN_IN = 0.34f
-        /** v0.7.2: how long a pile that changes sides waits before it comes in at its new place (s): after the new chapter's slides. */
-        const val PILE_IN = 0.36f
-        /** v0.7.2: how long a pile that changes sides fades where it is before it goes (ms). */
-        const val PILE_OUT_MS = 90L
-        /** v0.7.2: wait (s) of a slide that turns into a pile, after it has gone with the row, before it comes in as the pile. */
-        const val PILE_AFTER = 0.15f
         /** Seconds the row waits when pieces go out where they stand: they are faint before the row reaches their places. */
         const val ROW_WAITS = 0.08f
         /** Longest a piece that is pushed out of the row at its end is still drawn. */

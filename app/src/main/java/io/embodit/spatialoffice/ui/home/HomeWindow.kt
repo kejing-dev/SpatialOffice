@@ -78,7 +78,11 @@ fun HomeWindow() {
                 }
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                BackHintBar(graph)
+                // v0.7.3 (QA #19 q19-2): the settings page is one fixed screen with [Quit app] at its foot; the line
+                // about the file just shown is not drawn there (it pushed About and the legal line out of the window).
+                // It is back on the other pages, which scroll, until it is dismissed or its 30 s are up.
+                BackHintTimer(graph)
+                if (graph.homePage != HomePage.SETTINGS) BackHintBar(graph)
                 when (graph.homePage) {
                     HomePage.RECENT -> RecentPage(graph)
                     HomePage.BROWSE -> BrowsePage(graph)
@@ -250,10 +254,16 @@ internal fun InfoRow(icon: Int, head: String, sub: String?, tag: String, trailin
  * K1 (QA #15): after a rehearsal / spread the home window is in front and the file just shown stands beside it on the
  * circle around the user; this line says which side, until the user goes to that window, closes it, or 30 s pass.
  */
+/** The 30 s of [BackHintBar], kept while a page without the line (Settings) is shown, so going there does not restart them. */
+@Composable
+private fun BackHintTimer(graph: Graph) {
+    val h = graph.backHint ?: return
+    LaunchedEffect(h.at) { kotlinx.coroutines.delay(30_000); if (graph.backHint?.at == h.at) graph.backHint = null }
+}
+
 @Composable
 private fun BackHintBar(graph: Graph) {
     val h = graph.backHint ?: return
-    LaunchedEffect(h.at) { kotlinx.coroutines.delay(30_000); if (graph.backHint?.at == h.at) graph.backHint = null }
     Row(
         Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp).clip(RoundedCornerShape(16.dp)).background(PicoTheme.colorScheme.fillSecondary)
             .padding(horizontal = 16.dp, vertical = 6.dp),
