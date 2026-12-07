@@ -313,7 +313,7 @@ internal fun QuickNewRow(graph: Graph, cover: androidx.compose.ui.unit.Dp, top: 
 
 /** d26 / p27: one template under its card: the kind's tile and the template's name. */
 @Composable
-private fun TemplateButton(label: String, tile: Int, tag: String, onClick: () -> Unit) {
+internal fun TemplateButton(label: String, tile: Int, tag: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(14.dp)).background(PicoTheme.colorScheme.fillSecondary)
             .noKeyFocus().clickable(onClick = onClick).padding(horizontal = 12.dp),

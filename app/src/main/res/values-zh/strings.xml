@@ -832,4 +832,9 @@
     <string name="key_comment" formatted="false">写批注</string>
     <string name="key_track" formatted="false">记下我的修改 · 格式刷（文档）</string>
     <string name="ok_good" formatted="false">好</string>
+    <!-- v0.7.1 q17-1: Browse fills a short folder with places, new-file and open-elsewhere -->
+    <string name="browse_places">位置</string>
+    <string name="browse_new_group">新建一个（存到 %1$s）</string>
+    <string name="browse_count">%1$d 项</string>
+    <string name="browse_count_one">1 项</string>
 </resources>

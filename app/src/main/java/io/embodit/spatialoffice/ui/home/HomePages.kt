@@ -18,6 +18,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import android.util.Log
+import io.embodit.spatialoffice.core.files.FileKind
+import io.embodit.spatialoffice.platform.TAG
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,28 +83,63 @@ internal fun BrowsePage(graph: Graph) {
                 graph.browseDir = dir.parentFile?.takeIf { it.absolutePath.startsWith(graph.storage.shared.absolutePath) && it != graph.storage.shared }
             })
         }
+        val roots = listOf(graph.storage.newDir to R.string.root_new_sub, graph.storage.downloadDir to R.string.root_download_sub, graph.storage.documentsDir to R.string.root_documents_sub)
+        var count: Int? = null
         if (dir == null) {
-            listOf(graph.storage.newDir to R.string.root_new_sub, graph.storage.downloadDir to R.string.root_download_sub, graph.storage.documentsDir to R.string.root_documents_sub).forEach { (d, sub) ->
+            roots.forEach { (d, sub) ->
                 FileRow(graph.storage.display(d), tr(sub), io.embodit.spatialoffice.core.files.FileKind.UNKNOWN, folder = true, tag = "browse/root") { graph.browseDir = d }
             }
-            BrowseMore(graph)
         } else {
             val entries = remember(dir, version) { graph.storage.list(dir) }
+            count = entries.size
             if (entries.isEmpty()) InfoRow(R.drawable.ic_info_circle, tr(R.string.browse_empty), null, "browse/empty")
             entries.take(40).forEach { e ->
                 if (e.isDir) FileRow(e.file.name, "", e.kind, folder = true, tag = "browse/dir") { graph.browseDir = e.file }
                 else FileRow(e.file.name, kindLabel(e.kind) + " · " + sizeLabel(e.size) + " · " + timeLabel(e.modified), e.kind, tag = "browse/file") { graph.open(FileRef.Path(e.file)) }
             }
-            // a short folder is not a half-empty page: the way to everything else follows the list (q1-6)
-            if (entries.size <= 4) BrowseMore(graph)
         }
-        if (!graph.storage.hasAllFiles) {
+        val grant = !graph.storage.hasAllFiles
+        if (grant) {
             Spacer(Modifier.height(4.dp))
             InfoRow(R.drawable.ic_lock, tr(R.string.browse_grant_head), tr(R.string.browse_grant_sub), "browse/grant") {
                 SecondaryButton(tr(R.string.browse_grant_btn), "browse/grant", onClick = {
                     if (!graph.storage.requestAllFiles()) graph.say(Win.HOME, graph.str(R.string.picker_none))
                 })
             }
+        }
+        // q17-1 (D44): a short folder or the places list is not a half-empty page; what follows is chosen by BrowseFill
+        val plan = BrowseFill.plan(count, grant)
+        if (plan.places) {
+            GroupLabel(tr(R.string.browse_places), "browse/places")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                roots.map { it.first }.filter { it != dir }.forEach { d -> PlaceChip(graph, d, version) }
+            }
+        }
+        if (plan.newCards || plan.newRow) GroupLabel(tr(R.string.browse_new_group, graph.storage.display(graph.storage.newDir)), "browse/new")
+        if (plan.newCards) QuickNewRow(graph, cover = BrowseFill.CARD_COVER.dp)
+        if (plan.newRow) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            listOf(Triple(FileKind.DOC, R.drawable.file_doc, R.string.new_doc), Triple(FileKind.SHEET, R.drawable.file_sheet, R.string.new_sheet), Triple(FileKind.SLIDES, R.drawable.file_slides, R.string.new_slides))
+                .forEach { (k, tile, label) -> Box(Modifier.width(224.dp)) { TemplateButton(tr(label), tile, "browse/new-${k.name.lowercase()}") { graph.newFile(k) } } }
+        }
+        // the way to everything else (q1-6)
+        if (plan.more) BrowseMore(graph)
+        LaunchedEffect(dir, count, grant) { Log.i(TAG, "BROWSE plan dir=${dir?.let { graph.storage.display(it) } ?: "/"} entries=$count grant=$grant $plan blank≈${(plan.blank * 100).toInt()}%") }
+    }
+}
+
+/** One place under "Places": its folder name and how many items it holds; a tap goes there. */
+@Composable
+private fun PlaceChip(graph: Graph, d: java.io.File, version: Int) {
+    val n = remember(d, version) { graph.storage.list(d).size }
+    Row(
+        Modifier.width(224.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(14.dp)).background(PicoTheme.colorScheme.fillSecondary)
+            .noKeyFocus().clickable { graph.browseDir = d }.padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painter = painterResource(R.drawable.ic_folder), contentDescription = null, modifier = Modifier.size(22.dp))
+        Column(Modifier.padding(start = 10.dp)) {
+            Txt(d.name, "browse/place/name", style = PicoTheme.typography.titleSmall, maxLines = 2)
+            Txt(if (n == 1) tr(R.string.browse_count_one) else tr(R.string.browse_count, n), "browse/place/count", style = PicoTheme.typography.bodyMedium, color = PicoTheme.colorScheme.labelSecondary)
         }
     }
 }

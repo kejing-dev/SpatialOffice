@@ -832,4 +832,9 @@
     <string name="key_comment" formatted="false">Add a comment</string>
     <string name="key_track" formatted="false">Track my edits · format painter (documents)</string>
     <string name="ok_good" formatted="false">OK</string>
+    <!-- v0.7.1 q17-1: Browse fills a short folder with places, new-file and open-elsewhere -->
+    <string name="browse_places">Places</string>
+    <string name="browse_new_group">Start a new file (saved in %1$s)</string>
+    <string name="browse_count">%1$d items</string>
+    <string name="browse_count_one">1 item</string>
 </resources>

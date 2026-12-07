@@ -301,6 +301,22 @@ tableDeleteCol / tableMerge(slide, id, row, col, down) / tableArea`; a merge wri
 what can happen now (`tableAbilities`). Merged tables are typeable (covered cells refuse text). Logs `SLIDEBG`,
 `SLIDETABLE`. Tests: `PptxM3Test` (core), `M3SlidesTest` (app).
 
+## v0.7.1 (QA #17 q17-1: Browse page blank ≤ 25 % of the 720 dp home window, D44)
+
+- Home › Browse (device): under the list, `ui/home/BrowseFill.plan(entries, grant)` picks what follows, in this order
+  while the estimated page still ends above the window's bottom padding: [Open file…] row ("File somewhere else?"),
+  **Places** (the other root places as 224 dp chips with an item count; tap = go there; not on the root page, which
+  lists the places itself), **Start a new file (saved in Documents/SpatialOffice)** as the three new-file cards (cover
+  120 dp) when they fit, else one row of three 52 dp buttons. No font or control was enlarged. Heights in
+  `BrowseFill` are dp measured on the emulator; the model is 5–45 dp pessimistic about free room (the real pages end
+  higher), so judge by screenshots.
+- Log `BROWSE plan dir=… entries=… grant=… Plan(…) blank≈n%` on every folder change. `BrowseFillTest` walks root,
+  0–12 entries, with and without the all-files row.
+- Measured on emulator 6.2.1 (strict: content block = first to last dark pixel, so a few % above the QA way of
+  measuring): root 22.6 %, Documents/SpatialOffice (2 files) 19.5 %, one-item folder 11.9 %, empty folder 17.7 %,
+  5 files 11.9 %; without "All files access" 22.3–23.6 %. Recent / New / Settings unchanged (7.7 / 12.8 / 12.6 %).
+  Shots and numbers: factory `apps/spatial-office/build/v0.7.1/`.
+
 ## v0.7.0 (M5, design-package roadmap[4]; "Review: comments, revisions, headers"; gate B passed 2026-11-22 for the pane)
 
 **Review pane** (`ui/ReviewPane.kt`, one component for the three editors): INSIDE the editor window at its right edge
