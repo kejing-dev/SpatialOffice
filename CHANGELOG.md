@@ -1,5 +1,12 @@
 # Changelog · 更新记录
 
+## v0.7.4 · 2026-12-07
+
+- 换章、三联 [下一块] / [上一块]、换模板时新出现的页面不再先闪一下别的页：页面淡出时先把画面画空、在原地留够几帧再收起，下次出来时第一帧就是空的，再淡入新内容
+- 3D 图表的图例按实际字宽排：一行先排满再换行，「South-west」「North-east」等名字不再被截掉（中英文都一样）；名字长到面板放不下时统一缩成「…」结尾，不会被切掉半个字
+- Changing chapters, stepping in Trio and switching templates no longer flash another slide for a frame: a page fading out is drawn empty and held a few frames before it is put away, so it comes back empty and fades in with its new content
+- The 3D chart legend is laid out by the real width of each name, filling a row before starting the next: "South-west", "North-east" and the like are no longer cut; names too long for the panel end in "…" instead of being cut
+
 ## v0.7.3 · 2026-12-07
 
 - 点摞换章不再压页：不留在原处的页先原地淡出，新章那一摞再滑到正前方，新章的页等它经过后才在各自位置淡入（相邻、跨两章、往回、翻过章头章尾都一样，日志 overlap ≤ 1°）

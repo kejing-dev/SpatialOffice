@@ -1,6 +1,8 @@
 package io.embodit.spatialoffice.ui.space
 
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import io.embodit.spatialoffice.ui.noKeyFocus
@@ -126,7 +128,9 @@ fun StageScreen() {
 
 /**
  * A pooled panel composes its content only while shown, in the app language and theme, and is recomposed shortly
- * after it appears (an idle emulator can keep a half-drawn first frame of an attachment panel).
+ * after it appears (an idle emulator can keep a half-drawn first frame of an attachment panel). v0.7.4 (QA #20 q20-1):
+ * a piece draws its content at the Stage's fade ([StageScene.Look.alpha]; read in the draw step, so a fade redraws
+ * without recomposing) and tells the Stage when it has drawn itself clear ("clear#<wipe>", [StageScene.drawn]).
  */
 @Composable
 private fun Pooled(graph: Graph, scene: StageScene, id: String, content: @Composable () -> Unit) {
@@ -141,7 +145,22 @@ private fun Pooled(graph: Graph, scene: StageScene, id: String, content: @Compos
     val lang = graph.settings.value.lang
     val localized = remember(base, lang) { base.localized(lang) }
     CompositionLocalProvider(LocalContext provides localized, io.embodit.spatialoffice.ui.LocalRes provides localized.resources) {
-        key(gen) { PicoTheme { io.embodit.spatialoffice.ui.SafeClickSound { Box(Modifier.onPreviewKeyEvent { e -> stageKeys(graph, e) }) { content() } } } }
+        val look = scene.looks.getValue(id)
+        val fade = Modifier.drawWithContent {
+            val a = look.alpha.floatValue
+            val n = look.wipe.intValue
+            when {
+                a >= 0.999f -> drawContent()
+                a > 0.001f -> drawIntoCanvas { c ->
+                    c.saveLayer(androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset.Zero, size), androidx.compose.ui.graphics.Paint().apply { alpha = a })
+                    drawContent()
+                    c.restore()
+                }
+                else -> {} // clear: nothing of the content is drawn
+            }
+            scene.drawn(id, if (a <= 0.001f) "clear#$n" else "shown#$n")
+        }
+        key(gen) { PicoTheme { io.embodit.spatialoffice.ui.SafeClickSound { Box(fade.onPreviewKeyEvent { e -> stageKeys(graph, e) }) { content() } } } }
     }
 }
 

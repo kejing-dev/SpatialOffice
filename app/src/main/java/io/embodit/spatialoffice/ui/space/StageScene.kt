@@ -3,6 +3,7 @@ package io.embodit.spatialoffice.ui.space
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.setValue
@@ -21,6 +22,7 @@ import io.embodit.spatialoffice.core.layout.ChapterMotion
 import io.embodit.spatialoffice.platform.DeckSession
 import io.embodit.spatialoffice.core.layout.LayoutRules
 import io.embodit.spatialoffice.core.layout.Motion
+import io.embodit.spatialoffice.core.layout.PanelWipe
 import io.embodit.spatialoffice.core.layout.PanelPose
 import io.embodit.spatialoffice.core.layout.Seat
 import io.embodit.spatialoffice.platform.Graph
@@ -91,6 +93,21 @@ class StageScene(private val graph: Graph) {
      */
     var laidFocus by mutableIntStateOf(-1)
 
+    /**
+     * v0.7.4 (QA #20 q20-1): how a piece panel's content is drawn (Pooled reads it in its draw step): [alpha] is the
+     * piece's fade (pieces fade by their content, the entity stays opaque), [wipe] counts the times it was wiped.
+     * See core/layout/PanelWipe for why a faded piece is wiped before it is parked.
+     */
+    class Look { val alpha = mutableFloatStateOf(1f); val wipe = mutableIntStateOf(0) }
+    val looks: Map<String, Look> = StagePanels.all.associateWith { Look() }
+    private val wipe = PanelWipe()
+    /** Piece panels in sight whose content has faded out and is being wiped (they stay where they are meanwhile). */
+    private val wiping = HashSet<String>()
+    /** Holders parked out of sight (they took their last picture while in sight, which for a piece is a clear one). */
+    private val unseen = HashSet<Entity>()
+    private var wipes = 0
+    private var wipeLate = 0
+
     private var root: Entity? = null
     private val holders = HashMap<String, Entity>()
     private val panels = HashMap<String, Entity>()
@@ -146,7 +163,7 @@ class StageScene(private val graph: Graph) {
     /** An opening move has begun and its first panel is not shown yet (the windows behind the Stage close at that moment). */
     private var opening = false
     private var seenRecenter = -1
-    private var frames = 0L
+    @Volatile private var frames = 0L
     private var lastLog = 0L
 
     fun attach(content: SpatialViewContent, attachments: SpatialViewAttachments) {
@@ -181,8 +198,12 @@ class StageScene(private val graph: Graph) {
         }
     }
 
+    /** Compose side (v0.7.4): panel [id] has just drawn [face] ("clear#n" = transparent, after wipe n). Any thread. */
+    fun drawn(id: String, face: String) = wipe.drawn(id, face, frames, SystemClock.elapsedRealtime())
+
     fun detach() {
         if (ActiveStage.scene === this) ActiveStage.scene = null
+        wipe.clear(); wiping.clear(); unseen.clear()
         for (h in holders.values) runCatching { h.removeAllChildren() }
         panels.clear(); holders.clear(); current.clear()
         bodies.clear(); exits.clear(); exitUntil.clear(); starts.clear(); delays.clear(); feels.clear(); prevMode = null; lastFrameAt = 0L; moveName = null
@@ -315,10 +336,12 @@ class StageScene(private val graph: Graph) {
                     bodies[id] = body
                 }
                 Motion.step(body, w, step, feels[id] ?: Motion.GLIDE)
-                apply(h, body.pos)
                 val there = Motion.arrived(body, w)
-                if (!there) moving++
-                if (leaving != null && (there || now > (exitUntil[id] ?: 0L))) {
+                val ending = leaving != null && (there || now > (exitUntil[id] ?: 0L))
+                // v0.7.4: a piece fades by its content and is wiped before it is parked (placePiece); it leaves only once parked
+                val gone = if (id.startsWith("piece-")) placePiece(id, h, body.pos, now, wipeNow = ending) else { apply(h, body.pos); true }
+                if (!there || id in wiping) moving++
+                if (ending && gone) {
                     exits.remove(id); exitUntil.remove(id); bodies.remove(id); shown[id] = false; park(h)
                     // its panel is free for another piece
                     if (wanted[id] == null && id.startsWith("piece-")) assigned.remove(slotOf(id))
@@ -331,6 +354,9 @@ class StageScene(private val graph: Graph) {
                 }
             } else {
                 if (w != null) moving++ // wanted, but its panel is not bound long enough yet: the move has not begun
+                // v0.7.4: a piece in sight that is no longer wanted at all is wiped first, where it stands
+                val pos = bodies[id]?.pos
+                if (id.startsWith("piece-") && pos != null && shown[id] == true && h !in unseen && !placePiece(id, h, pos, now, wipeNow = true)) { moving++; continue }
                 if (shown[id] == true) { shown[id] = false; Log.i(TAG, "PANEL hide $id") }
                 bodies.remove(id)
                 park(h)
@@ -343,7 +369,7 @@ class StageScene(private val graph: Graph) {
         if (stepMove && st != null && mode == StageMode.SPREAD) measureOverlap(st)
         if (name != null && moving == 0 && now - moveAt > 80) {
             val ms = (now - moveAt).coerceAtLeast(1)
-            Log.i(TAG, "MOTION done $name in $ms ms frames=${frames - moveFrame} (${"%.0f".format((frames - moveFrame) * 1000f / ms)} fps)${if (stepMove) " overlap=${"%.1f".format(overlapMax)}°$overlapWho" else ""}")
+            Log.i(TAG, "MOTION done $name in $ms ms frames=${frames - moveFrame} (${"%.0f".format((frames - moveFrame) * 1000f / ms)} fps)${if (stepMove) " overlap=${"%.1f".format(overlapMax)}°$overlapWho" else ""} wipes=$wipes wipe-late=$wipeLate")
             moveName = null
         }
         if (now - lastLog > 5000) {
@@ -352,7 +378,7 @@ class StageScene(private val graph: Graph) {
         }
     }
 
-    private fun began(name: String, now: Long) { moveName = name; moveAt = now; moveFrame = frames; overlapMax = 0f; overlapWho = ""; fading.clear(); Log.i(TAG, "MOTION start $name") }
+    private fun began(name: String, now: Long) { moveName = name; moveAt = now; moveFrame = frames; overlapMax = 0f; overlapWho = ""; fading.clear(); wipes = 0; wipeLate = 0; Log.i(TAG, "MOTION start $name") }
 
     /**
      * How far two pieces lie over one another right now, seen from the seat: the widest such pair of this move is kept
@@ -673,15 +699,41 @@ class StageScene(private val graph: Graph) {
         return floatArrayOf(x, y, z, seat.yawRad + (p.yawDeg * PI / 180.0).toFloat(), scale, (tiltDeg * PI / 180.0).toFloat(), 1f)
     }
 
-    private fun apply(e: Entity, v: FloatArray) {
+    /**
+     * v0.7.4 (QA #20 q20-1): places a piece panel at [v]. In sight (alpha above [HIDDEN_ALPHA], not [wipeNow]): the
+     * entity opaque, the fade drawn by the content ([Look.alpha]). Faded out (or [wipeNow]) while in sight: its content
+     * is drawn clear and it stays where it is until the clear picture has been drawn for a few frames ([PanelWipe]),
+     * then it is parked. Returns true when the panel is parked (out of sight with a clear last picture, or never shown).
+     */
+    private fun placePiece(id: String, h: Entity, v: FloatArray, now: Long, wipeNow: Boolean = false): Boolean {
+        val look = looks.getValue(id)
+        val a = v[Motion.ALPHA].coerceIn(0f, 1f)
+        if (a > HIDDEN_ALPHA && !wipeNow) {
+            if (id in wiping) wiping.remove(id)
+            if (kotlin.math.abs(look.alpha.floatValue - a) > 0.002f || (a >= 0.999f && look.alpha.floatValue != 1f)) look.alpha.floatValue = if (a >= 0.999f) 1f else a
+            apply(h, v, opaque = true)
+            return false
+        }
+        if (h in unseen && id !in wiping) { if (look.alpha.floatValue != 0f) look.alpha.floatValue = 0f; return true }
+        if (id !in wiping) { wiping += id; look.wipe.intValue += 1; look.alpha.floatValue = 0f }
+        val face = "clear#${look.wipe.intValue}"
+        return when (wipe.check(id, face, frames, now)) {
+            PanelWipe.Verdict.WAIT -> { apply(h, v, opaque = true); false }
+            PanelWipe.Verdict.READY -> { wiping.remove(id); wipes++; park(h); true }
+            PanelWipe.Verdict.TIMEOUT -> { wiping.remove(id); wipes++; wipeLate++; Log.w(TAG, "PANEL wipe $id late: drew ${wipe.face(id)}, want $face"); park(h); true }
+        }
+    }
+
+    private fun apply(e: Entity, v: FloatArray, opaque: Boolean = false) {
         val t = e.components[TransformComponent::class.java] ?: return
         if (!e.enabled) e.enabled = true
-        fade(e, v[Motion.ALPHA])
+        fade(e, if (opaque) 1f else v[Motion.ALPHA])
         // v0.7.3 (QA #19 q19-1): a panel that is (nearly) transparent stays out of sight where parked panels wait. On the
         // 6.2.1 emulator a panel that had just been enabled with opacity 0 was drawn opaque for a few frames, with what it
         // showed when it was last used: the slides of the chapter that was to come in stood over the one gliding to the
         // front. (Disabling the entity instead made its panel lay its text out cut the first time it came back: OVERFLOW.)
-        if (v[Motion.ALPHA] <= HIDDEN_ALPHA) { park(e); return }
+        if (!opaque && v[Motion.ALPHA] <= HIDDEN_ALPHA) { park(e); return }
+        unseen.remove(e)
         t.setPosition(Vector3(v[0], v[1], v[2]))
         // yaw about the vertical axis, then a tilt about the panel's own horizontal axis (bars lean back towards the eyes)
         val hy = v[3] / 2f; val hx = v[5] / 2f
@@ -706,6 +758,7 @@ class StageScene(private val graph: Graph) {
     private var fadeFailed = false
 
     private fun park(h: Entity) {
+        unseen.add(h)
         val t = h.components[TransformComponent::class.java] ?: return
         t.setPosition(Vector3(0f, -40f, 0f))
         t.setScaleVector(Vector3(0.001f, 0.001f, 0.001f))

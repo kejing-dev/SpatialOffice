@@ -47,6 +47,10 @@ import androidx.compose.ui.text.TextStyle
 import com.pico.spatial.ui.platform.LengthUnit
 import com.pico.spatial.ui.platform.LocalPhysicalLengthConverter
 import io.embodit.spatialoffice.core.layout.ChartPanels
+import io.embodit.spatialoffice.core.layout.LegendRows
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalDensity
 import com.pico.spatial.core.ecs.CollisionComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.InteractableComponent
@@ -89,6 +93,12 @@ private const val TILT = 40f
 /** v0.2.3: the chart opens turned this much (QA #3: seen straight on, the front row hid the other series). */
 const val CHART_DEFAULT_YAW = -35f
 /** Panel text sizes (≥ [ChartPanels.MIN_SP]) and button size, in the panels' own dp (fixed physical size, q3-1). */
+/** Side padding of the left panel (dp); the legend rows get the rest of its width. */
+private const val LABEL_PAD_DP = 16.0
+/** Measured legend widths are taken this much wider: the panel's text may be drawn in the theme's font, not the measurer's. */
+private const val LEGEND_SLACK = 1.06
+/** Legend lines (20 dp each) that fit the 130 dp panel (8 dp padding) with the title (22 dp) and the tip line (24 dp). */
+private const val LEGEND_LINES = 3
 private val SMALL = TextStyle(fontSize = ChartPanels.MIN_SP.sp, lineHeight = (ChartPanels.MIN_SP + 5).sp)
 private val TITLE = TextStyle(fontSize = 18.sp, lineHeight = 22.sp)
 private val VALUE = TextStyle(fontSize = 18.sp, lineHeight = 24.sp)
@@ -456,21 +466,44 @@ private fun ChartLabel(graph: Graph, s: SheetSession?, chart: ChartInfo?) {
     s?.version
     Column(
         Modifier.width(ChartPanels.LEFT_W_DP.dp).height(ChartPanels.MAX_H_DP.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xE61B1D22))
-            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .padding(horizontal = LABEL_PAD_DP.dp, vertical = 4.dp)
             .onSizeChanged { Log.i(TAG, "CHART panel left ${it.width}x${it.height}px") },
         verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.CenterVertically),
     ) {
         if (s == null || chart == null) { Txt(tr(R.string.chart_closed_file), "chart/none", style = SMALL, color = Color.White, maxLines = 2); return@Column }
+        // legend (v0.7.4, QA #20 q20-2): up to six series, each entry as wide as its name measures in this style, entries
+        // filling the whole row before a new row starts (core/layout/LegendRows); a fixed 88 dp cell cut "South-west"
+        val names = chart.series.take(6).mapIndexed { i, se -> se.name.ifEmpty { "${i + 1}" } }
+        val measurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        val widths = remember(names, density) { names.map { with(density) { measurer.measure(it, SMALL, maxLines = 1, softWrap = false).size.width.toDp().value.toDouble() * LEGEND_SLACK } } }
+        val rowDp = ChartPanels.LEFT_W_DP - 2 * LABEL_PAD_DP
+        // a name wider than a row may take two lines of the row if it fits them (word breaks measured, not estimated)
+        val wrapPx = with(density) { ((rowDp - LegendRows.SWATCH_DP - LegendRows.TEXT_GAP_DP) / LEGEND_SLACK).dp.roundToPx() }
+        val fitted = remember(widths, names) {
+            LegendRows.fit(widths, rowDp, LEGEND_LINES, twoLines = { i -> !measurer.measure(names[i], SMALL, maxLines = 2, constraints = Constraints(maxWidth = wrapPx)).hasVisualOverflow })
+        }
+        // shortened names: the longest start of the name that, with "…", measures within its cap
+        val shown = remember(fitted, names) {
+            names.mapIndexed { i, n ->
+                val cap = fitted.caps[i] ?: return@mapIndexed n
+                fun fits(t: String) = with(density) { measurer.measure(t, SMALL, maxLines = 1, softWrap = false).size.width.toDp().value.toDouble() * LEGEND_SLACK } <= cap
+                var k = n.length
+                while (k > 1 && !fits(n.take(k).trimEnd() + "…")) k--
+                n.take(k).trimEnd() + "…"
+            }
+        }
+        LaunchedEffect(fitted) { Log.i(TAG, "CHART legend rows=${fitted.rows} lines=${fitted.lines} wraps=${fitted.wraps} shortened=${fitted.caps.keys} widths=${widths.map { "%.0f".format(it) }} row=${"%.0f".format(rowDp)}dp") }
         Txt(chart.title.ifEmpty { tr(R.string.chart_window) }, "chart/title", style = TITLE, color = Color.White, weight = FontWeight.Bold)
-        Txt(s.book.sheetNames.getOrElse(chart.sheet) { "" } + (chart.range?.let { "!$it" } ?: ""), "chart/src", style = SMALL, color = Color(0xFFD5D9E0))
-        // legend: three per row (up to six series in two rows)
-        chart.series.take(6).chunked(3).forEachIndexed { row, items ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                items.forEachIndexed { j, se ->
-                    val i = row * 3 + j
-                    Row(Modifier.width(88.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(14.dp).clip(RoundedCornerShape(3.dp)).background(Ink.Series[i % Ink.Series.size]))
-                        Txt(se.name.ifEmpty { "${i + 1}" }, "chart/legend", Modifier.padding(start = 6.dp), style = SMALL, color = Color.White)
+        // more than two legend lines: the source line gives its room to the legend (the panel's height is fixed)
+        if (fitted.lines <= 2) Txt(s.book.sheetNames.getOrElse(chart.sheet) { "" } + (chart.range?.let { "!$it" } ?: ""), "chart/src", style = SMALL, color = Color(0xFFD5D9E0))
+        for (row in fitted.rows) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LegendRows.GAP_DP.dp)) {
+                for (i in row) {
+                    val wraps = i in fitted.wraps
+                    Row(if (wraps) Modifier.width(rowDp.dp) else Modifier, verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(LegendRows.SWATCH_DP.dp).clip(RoundedCornerShape(3.dp)).background(Ink.Series[i % Ink.Series.size]))
+                        Txt(shown[i], "chart/legend", Modifier.padding(start = LegendRows.TEXT_GAP_DP.dp), style = SMALL, color = Color.White, maxLines = if (wraps) 2 else 1)
                     }
                 }
             }
@@ -494,9 +527,21 @@ private fun ChartTip(s: SheetSession?, chart: ChartInfo?) {
             }
         }
     }
+    // v0.7.4: a long series name is shortened with "…" to what is left beside the value (measured), never cut
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val shortName = remember(name, value, density) {
+        fun dp(t: String, st: TextStyle) = with(density) { measurer.measure(t, st, maxLines = 1, softWrap = false).size.width.toDp().value.toDouble() * LEGEND_SLACK }
+        val room = ChartPanels.LEFT_W_DP - 2 * LABEL_PAD_DP - 10.0 - dp(value, VALUE)
+        if (name.isEmpty() || dp(name, SMALL) <= room) name else {
+            var k = name.length
+            while (k > 1 && dp(name.take(k).trimEnd() + "…", SMALL) > room) k--
+            name.take(k).trimEnd() + "…"
+        }
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (name.isNotEmpty()) {
-            Txt(name, "chart/tip-name", Modifier.weight(1f, fill = false), style = SMALL, color = Color(0xFFD5D9E0))
+            Txt(shortName, "chart/tip-name", Modifier.weight(1f, fill = false), style = SMALL, color = Color(0xFFD5D9E0))
             Txt(value, "chart/tip-value", Modifier.padding(start = 10.dp), style = VALUE, color = Color.White, weight = FontWeight.Bold)
         }
     }

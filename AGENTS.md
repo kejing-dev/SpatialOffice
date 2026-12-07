@@ -301,6 +301,28 @@ tableDeleteCol / tableMerge(slide, id, row, col, down) / tableArea`; a merge wri
 what can happen now (`tableAbilities`). Merged tables are typeable (covered cells refuse text). Logs `SLIDEBG`,
 `SLIDETABLE`. Tests: `PptxM3Test` (core), `M3SlidesTest` (app).
 
+## v0.7.4 (QA #20: q20-1 stale picture on a returning page, q20-2 legend names cut)
+
+- **q20-1 root cause** (emulator 6.2.1, measured on screenrecord frames): the system draws an attachment panel's Compose
+  content into its picture only while the panel is in sight. A panel parked out of sight (y −40 m, scale 0.001; also
+  tiny at its place, overhead, behind the user, below the floor, entity opacity 0.01) keeps the picture it had when it
+  was last in sight, however long its new content was composed while hidden, and shows that picture for 1–4 frames when
+  it comes back. Hiding it differently does not help; what it shows when it comes back has to be harmless.
+- **Fix** (`StageScene.placePiece`, `StageScreen` `drawWithContent`, `core/layout/PanelWipe.kt`): pieces fade by their
+  Compose content alpha (`StageScene.Look.alpha`, `saveLayer`), the entity stays opaque (no OpacityController on
+  pieces). When a piece fades to ≤ `HIDDEN_ALPHA`, ends, or is no longer wanted, its content is drawn clear
+  (`clear#n`) and the panel stays at its place until `PanelWipe` has seen that clear picture drawn for ≥ 4 Stage frames
+  and ≥ 60 ms (timeout 400 ms → log `PANEL wipe <id> late`); only then is it parked. Its last in-sight picture is clear,
+  so it comes back clear and fades in with the new content. `MOTION done … wipes=<n> wipe-late=<n>` (0 expected).
+  Bar / screen / notes / next are unchanged (entity opacity + park). Test: `RevealAndLegendTest` (core).
+- **q20-2**: `ChartVolume` legend measures each series name with `rememberTextMeasurer` (×1.06 slack) and packs entries
+  greedily into the full 268 dp row (`core/layout/LegendRows.pack`). `LegendRows.fit` keeps it within `LEGEND_LINES`
+  (3 lines of 20 dp: the 130 dp panel also holds the 22 dp title and the 24 dp tip): a name wider than a row gets its
+  own row and wraps to 2 lines if the measurer says it fits them; if the lines still exceed the budget, every name is
+  capped at the widest common width that packs, and only names wider than the cap are shortened with "…" (measured,
+  so nothing is cut: OVERFLOW stays 0). ≤ 2 lines keep the source line. The tip's series name is shortened the same
+  way beside its value. Log `CHART legend rows=[[…]] lines=n wraps=[…] shortened=[…] widths=… row=268dp`.
+
 ## v0.7.3 (QA #19: q19-1 chapter change overlap, q19-2 Settings pushed by the home notice)
 
 - **Chapter change** (`core/layout/ChapterMotion.kt`, pure; `ChapterMotionTest` plays every change of several decks
