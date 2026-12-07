@@ -20,7 +20,7 @@ class BrowseFillTest {
         for (grant in listOf(false, true)) for (n in counts) {
             val p = BrowseFill.plan(n, grant)
             val list = BrowseFill.plan(n, grant).let { it.bottom - (if (it.more) BrowseFill.MORE else 0) - (if (it.places) BrowseFill.PLACES else 0) -
-                (if (it.newCards) BrowseFill.NEW_CARDS else 0) - (if (it.newRow) BrowseFill.NEW_ROW else 0) }
+                (if (it.newCards) BrowseFill.NEW_CARDS - BrowseFill.CARD_COVER + it.cover else 0) - (if (it.newRow) BrowseFill.NEW_ROW else 0) }
             if (list <= BrowseFill.LIMIT) assertTrue("entries=$n grant=$grant bottom=${p.bottom}", p.bottom <= BrowseFill.LIMIT)
         }
     }
@@ -44,4 +44,22 @@ class BrowseFillTest {
         val p = BrowseFill.plan(12, false)
         assertFalse(p.more || p.places || p.newCards || p.newRow)
     }
+
+    /**
+     * v0.7.2 (motion merge): windows scale down in one proportion below their design size (Fitted, 55 % at the least).
+     * The home window (1120 × 720, designed for 1040 × 620) shrunk evenly lays its page out in about 669 dp, made only
+     * lower in down to 620 dp; every state still keeps blank ≤ 25 %.
+     */
+    @Test fun scaledDownWindowsStayFull() {
+        val evenly = (55..100).map { f -> 720f * f / 100f / minOf(1120f * f / 100f / 1040f, 720f * f / 100f / 620f, 1f) }
+        val heights = (evenly.map { it.toInt() } + (620..720 step 10)).distinct()
+        for (h in heights) for (grant in listOf(false, true)) for (n in counts) {
+            val p = BrowseFill.plan(n, grant, h)
+            assertTrue("window=$h entries=$n grant=$grant blank=${p.blank}", p.blank <= 0.25)
+            assertTrue("window=$h entries=$n grant=$grant bottom=${p.bottom}", p.bottom <= p.limit || p.bottom - addedHeight(p) > p.limit)
+        }
+    }
+
+    private fun addedHeight(p: BrowseFill.Plan) = (if (p.more) BrowseFill.MORE else 0) + (if (p.places) BrowseFill.PLACES else 0) +
+        (if (p.newCards) BrowseFill.NEW_CARDS - BrowseFill.CARD_COVER + p.cover else 0) + (if (p.newRow) BrowseFill.NEW_ROW else 0)
 }

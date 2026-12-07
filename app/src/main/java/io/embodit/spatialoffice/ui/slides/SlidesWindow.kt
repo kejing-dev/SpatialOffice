@@ -150,7 +150,9 @@ fun SlidesWindow(tag: String? = null) {
         val s = session as? DeckSession ?: return@EditorWindow
         Column(Modifier.fillMaxSize().onPreviewKeyEvent { e -> commonKeys(graph, s, e) || slideKeys(graph, s, e) }) {
             EditorTitleBar(graph, Win.SLIDES, s) {
-                ToolButton(tr(R.string.rehearse), "slides/rehearse", icon = R.drawable.ic_play, onClick = { graph.rehearse(s) })
+                // watching (just the big screen) is the main way to look at a deck; rehearsing adds the speaker's panels
+                ToolButton(tr(R.string.watch), "slides/watch", icon = R.drawable.ic_play, onClick = { graph.watch(s) })
+                ToolButton(tr(R.string.rehearse), "slides/rehearse", onClick = { graph.rehearse(s) })
             }
             // M5: the review pane inside the window, right of the canvas (the canvas goes from 960 to about 730 dp wide while it is open)
             val pane = s.reviewOpen && s.canReview
@@ -879,7 +881,7 @@ private fun SlidesToolbar(graph: Graph, s: DeckSession) {
     LaunchedEffect(s.composeTick) { if (s.composing) { kotlinx.coroutines.delay(520); runCatching { keys.requestFocus() } } }
     Toolbar(
         supportingContent = { FileTools(graph, Win.SLIDES, s, spreadLabel = R.string.storyline) },
-        content = {
+        content = { io.embodit.spatialoffice.ui.ToolbarScaled {
             // M5: after a toolbar menu the Toolbar window has the keyboard: what is typed goes to the comment being written, and Ctrl+S / Z / Y still work
             Box(Modifier.focusRequester(keys).onPreviewKeyEvent { e -> io.embodit.spatialoffice.ui.composeKeys(graph, s, e) || commonKeys(graph, s, e) }.typingTarget().focusable()) { ToolRow {
                 ToolMenu(tr(R.string.add_slide), "slides/add", icon = R.drawable.ic_plus, entries = listOf(
@@ -953,7 +955,7 @@ private fun SlidesToolbar(graph: Graph, s: DeckSession) {
                 ToolDivider()
                 UndoRedo(s)
             } }
-        },
+        } },
     )
 }
 

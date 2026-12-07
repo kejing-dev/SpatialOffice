@@ -301,6 +301,38 @@ tableDeleteCol / tableMerge(slide, id, row, col, down) / tableArea`; a merge wri
 what can happen now (`tableAbilities`). Merged tables are typeable (covered cells refuse text). Logs `SLIDEBG`,
 `SLIDETABLE`. Tests: `PptxM3Test` (core), `M3SlidesTest` (app).
 
+## v0.7.2 (motion branch merged into main; no M6)
+
+The `motion` branch (kj-mbp-m5, rounds 1–7, head 0650cf1; record: factory `apps/spatial-office/design/viewing-motion-plan.md`)
+is merged into main with a normal merge on top of v0.7.1. What it brings:
+
+- Stage motion: every piece is a damped spring (`core/layout/Motion.kt`, frame-rate independent); the spread deals out
+  of one stack and gathers back into it; windows stay up until the Stage shows its first panels (3 s fallback); the
+  home window comes back after the gather. Log `MOTION start / go / done <what> in <ms> frames=<n> (<fps>)`; focus and
+  chapter steps end with `overlap=<deg>°` (largest left/right overlap of two visible pages, 0.0° expected outside Layers).
+- Watch apart from Rehearse: slides title bar [Watch] (big screen + bar ‹ · › · Go to… · Back to front · End) and
+  [Rehearse] (notes, next slide, timer, black screen). Slide changes cross-fade in place (no slide-in, no screen bump).
+- Templates: `Arrangement` CHAPTERS (slides only, default for slides), TRIPLE (default for documents / sheets), GRID,
+  CROWN, MAIN, ARC, LAYERS (+ ROW, kept for documents / sheets as 一字). The bar's leftmost button shows the template;
+  pressing it turns the bar into the seven tiles. Ctrl+Alt+1…8. Everything stays within ±78°.
+- Storyline by chapters (`PptxDeck.chapters()`: the file's sections → title / section-header slides → groups of 5);
+  piles of the nearest two chapters each side; a click on a pile or stepping past a chapter's end changes chapter.
+- [Read-only] on the bar, on by default and remembered (`settings.spreadReadOnly`): no caret, no shape pick, no
+  formula bar and no edit keys in the spread; off = editable as before.
+- Windows can be made down to 55 % of their design size; below the design size the whole window is drawn smaller
+  (`ui/Common.kt` `Fitted`, `WinFit`), the window's Toolbar by its own proportion (≥ 45 %). Debug builds: the file
+  `small-windows` in the app's external files folder opens editor windows at their smallest.
+
+Merge notes (v0.7.2): strings conflicted only by both sides appending; `tools/strings.tsv` now also holds the four v0.7.1
+`browse_*` rows (v0.7.1 had written them into the XML by hand), so `gen_strings.py` keeps them. `BrowseFill.plan` takes
+the height the (maybe scaled-down) home window lays its page out in (`LocalWinHeight` from `Fitted`; 1120 × 720 shrunk
+evenly → ~669 dp, made only lower → down to 620 dp), and the new-file cards may lower their cover to 80 dp before
+turning into the row of buttons; `BrowseFillTest.scaledDownWindowsStayFull` keeps every state ≤ 25 % at those heights.
+Log `BROWSE plan window=<dp>dp …`. Stage bar: template tiles 16 dp apart (gate button-gap); the chapter name on a pile
+keeps its ellipsis with a `gate:allow` (the file's own text; the first slide is drawn whole above it).
+
+Debug broadcast additions: `watch` (as [Watch]), `read-only on|off`, `arr chapters|triple|grid|crown|main|arc|layers|row`.
+
 ## v0.7.1 (QA #17 q17-1: Browse page blank ≤ 25 % of the 720 dp home window, D44)
 
 - Home › Browse (device): under the list, `ui/home/BrowseFill.plan(entries, grant)` picks what follows, in this order

@@ -112,7 +112,7 @@
     <string name="key_sum" formatted="false">Sheet: AutoSum</string>
     <string name="key_slide" formatted="false">Slides: previous / next</string>
     <string name="key_focus" formatted="false">Spread: change the piece in front</string>
-    <string name="key_arr" formatted="false">Spread: row / arc / layers</string>
+    <string name="key_arr" formatted="false">Spread: change the layout</string>
     <string name="key_collapse" formatted="false">Spread / rehearsal: collapse, end</string>
     <string name="doc_title" formatted="false">Document</string>
     <string name="sheet_title" formatted="false">Spreadsheet</string>
@@ -832,9 +832,19 @@
     <string name="key_comment" formatted="false">Add a comment</string>
     <string name="key_track" formatted="false">Track my edits · format painter (documents)</string>
     <string name="ok_good" formatted="false">OK</string>
-    <!-- v0.7.1 q17-1: Browse fills a short folder with places, new-file and open-elsewhere -->
-    <string name="browse_places">Places</string>
+    <string name="browse_places" formatted="false">Places</string>
     <string name="browse_new_group">Start a new file (saved in %1$s)</string>
     <string name="browse_count">%1$d items</string>
-    <string name="browse_count_one">1 item</string>
+    <string name="browse_count_one" formatted="false">1 item</string>
+    <string name="watch" formatted="false">Watch</string>
+    <string name="end_watch" formatted="false">End</string>
+    <string name="watch_entered" formatted="false">Watching: just the screen. Use the arrows below or ← → to change slides</string>
+    <string name="arr_chapters" formatted="false">Chapters</string>
+    <string name="chapter_n">Chapter %1$d</string>
+    <string name="chapter_count">%1$d slides</string>
+    <string name="arr_triple" formatted="false">Trio</string>
+    <string name="arr_grid" formatted="false">Grid</string>
+    <string name="arr_crown" formatted="false">Top row</string>
+    <string name="arr_main" formatted="false">Main</string>
+    <string name="read_only" formatted="false">Read-only</string>
 </resources>

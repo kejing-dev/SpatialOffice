@@ -1,5 +1,22 @@
 # Changelog · 更新记录
 
+## v0.7.2 · 2026-12-07
+
+- 铺开和故事线的动效（motion 分支合进来）：页面像弹簧一样移动，10 帧和 90 帧走同一条路；铺开从一摞里往两边发，收起合回一摞；窗口等第一块页面出来才关，不再空房间几秒
+- 演示标题栏 [观看] 和 [排练] 分开：观看只有大屏和一条 5 个键的条；换页在原地淡入，屏不晃
+- 故事线按章节：文件自带的节、标题页或每 5 页分一章；面前这一章摊开，前后的章收成一摞，点一摞或翻过章尾就换章
+- 7 个排布模板：章节 / 三联 / 四格 / 顶排 / 主次 / 环绕 / 分层，操作条最左边点开就能换；演示默认章节，文档和表格默认三联；都在面前 180° 以内
+- 翻页时页面不再互相压住（整排同速平移，日志 overlap=0.0°）
+- 操作条上的 [只读]：默认开，铺开里不出光标、不能改；关掉就和以前一样能编辑
+- 窗口能缩到设计尺寸的 55 %，里面的字和按钮等比例变小，一个不少；主页 [浏览] 页缩小后空白仍 ≤ 25 %
+- Spread and storyline motion (the motion branch merged): pages move as springs, the same at 10 and 90 fps; the spread deals out of one stack and gathers back; windows close only when the first page is up
+- Slides: Watch apart from Rehearse; Watch is the big screen and a five-button bar; slides cross-fade in place
+- Storyline by chapters (the file's sections, title slides, or groups of five); nearby chapters wait as piles
+- Seven layout templates on the bar: Chapters, Trio, Grid, Top row, Main, Arc, Layers; slides open in Chapters, documents and sheets in Trio; all within 180° in front
+- Stepping no longer runs one page into another (overlap=0.0° in the log)
+- Read-only on the bar, on by default
+- Windows go down to 55 % of their design size with everything drawn smaller; the Browse page stays ≤ 25 % blank
+
 ## v0.7.0 · 2026-11-22
 
 - 审阅栏：三类编辑窗口的标题栏多了 [审阅 n]，点一下窗口里右边出来一条栏，看批注、回复、解决；栏在窗口里面，窗口不变宽、不挪位置。文件里有批注或修订时，文件名下面那行会提示，不自己弹开

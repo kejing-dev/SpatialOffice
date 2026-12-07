@@ -108,7 +108,9 @@ internal fun BrowsePage(graph: Graph) {
             }
         }
         // q17-1 (D44): a short folder or the places list is not a half-empty page; what follows is chosen by BrowseFill
-        val plan = BrowseFill.plan(count, grant)
+        // v0.7.2: in the height the (maybe scaled-down) window lays the page out in
+        val winH = io.embodit.spatialoffice.ui.LocalWinHeight.current.let { if (it > 0f) it.toInt() else BrowseFill.WINDOW }
+        val plan = BrowseFill.plan(count, grant, winH)
         if (plan.places) {
             GroupLabel(tr(R.string.browse_places), "browse/places")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -116,14 +118,14 @@ internal fun BrowsePage(graph: Graph) {
             }
         }
         if (plan.newCards || plan.newRow) GroupLabel(tr(R.string.browse_new_group, graph.storage.display(graph.storage.newDir)), "browse/new")
-        if (plan.newCards) QuickNewRow(graph, cover = BrowseFill.CARD_COVER.dp)
+        if (plan.newCards) QuickNewRow(graph, cover = plan.cover.dp)
         if (plan.newRow) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             listOf(Triple(FileKind.DOC, R.drawable.file_doc, R.string.new_doc), Triple(FileKind.SHEET, R.drawable.file_sheet, R.string.new_sheet), Triple(FileKind.SLIDES, R.drawable.file_slides, R.string.new_slides))
                 .forEach { (k, tile, label) -> Box(Modifier.width(224.dp)) { TemplateButton(tr(label), tile, "browse/new-${k.name.lowercase()}") { graph.newFile(k) } } }
         }
         // the way to everything else (q1-6)
         if (plan.more) BrowseMore(graph)
-        LaunchedEffect(dir, count, grant) { Log.i(TAG, "BROWSE plan dir=${dir?.let { graph.storage.display(it) } ?: "/"} entries=$count grant=$grant $plan blank≈${(plan.blank * 100).toInt()}%") }
+        LaunchedEffect(dir, count, grant, winH) { Log.i(TAG, "BROWSE plan window=${winH}dp dir=${dir?.let { graph.storage.display(it) } ?: "/"} entries=$count grant=$grant $plan blank≈${(plan.blank * 100).toInt()}%") }
     }
 }
 
